@@ -564,9 +564,14 @@ class WeatherEffect {
 
         this.effect = 'none';
         this.intensity = 'light';
+        this.lightning = false;
         this.particles = [];
         this.animationFrame = null;
         this.meteorTimer = null;
+
+        this.flash = 0;
+        this.bolt = null;
+        this.nextStrike = 0;
 
         this.resizeCanvas();
 
@@ -576,10 +581,7 @@ class WeatherEffect {
     }
 
     resizeCanvas() {
-        const pixelRatio = Math.min(
-            window.devicePixelRatio || 1,
-            2
-        );
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
 
         this.canvas.width = window.innerWidth * pixelRatio;
         this.canvas.height = window.innerHeight * pixelRatio;
@@ -587,26 +589,24 @@ class WeatherEffect {
         this.canvas.style.width = `${window.innerWidth}px`;
         this.canvas.style.height = `${window.innerHeight}px`;
 
-        this.ctx.setTransform(
-            pixelRatio,
-            0,
-            0,
-            pixelRatio,
-            0,
-            0
-        );
+        this.ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     }
 
-    start(effect, intensity = 'light') {
+    start(effect, intensity = 'light', lightning = false) {
         this.stop();
 
         this.effect = effect;
         this.intensity = intensity;
+        this.lightning = lightning;
 
         if (effect === 'meteor') {
             this.startMeteorSchedule();
         } else {
             this.createParticles();
+        }
+
+        if (this.lightning) {
+            this.nextStrike = performance.now() + random(1500, 4000);
         }
 
         if (!this.animationFrame) {
@@ -616,6 +616,9 @@ class WeatherEffect {
 
     stop() {
         this.effect = 'none';
+        this.lightning = false;
+        this.flash = 0;
+        this.bolt = null;
         this.particles = [];
 
         if (this.animationFrame) {
@@ -628,19 +631,12 @@ class WeatherEffect {
             this.meteorTimer = null;
         }
 
-        this.ctx.clearRect(
-            0,
-            0,
-            window.innerWidth,
-            window.innerHeight
-        );
+        this.ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
     }
 
     startMeteorSchedule() {
-        // Spawn one or two meteors immediately.
         this.spawnMeteors();
 
-        // Spawn one or two meteors every 10 seconds.
         this.meteorTimer = setInterval(() => {
             if (this.effect === 'meteor') {
                 this.spawnMeteors();
@@ -652,9 +648,7 @@ class WeatherEffect {
         const count = Math.random() < 0.5 ? 1 : 2;
 
         for (let i = 0; i < count; i++) {
-            this.particles.push(
-                this.createParticle(false)
-            );
+            this.particles.push(this.createParticle(false));
         }
     }
 
@@ -672,9 +666,7 @@ class WeatherEffect {
         }
 
         for (let i = 0; i < count; i++) {
-            this.particles.push(
-                this.createParticle(true)
-            );
+            this.particles.push(this.createParticle(true));
         }
     }
 
@@ -686,12 +678,8 @@ class WeatherEffect {
             return {
                 x: Math.random() * width,
                 y: initial ? Math.random() * height : -30,
-                speed: this.intensity === 'heavy'
-                    ? random(8, 14)
-                    : random(4, 8),
-                length: this.intensity === 'heavy'
-                    ? random(16, 28)
-                    : random(9, 16),
+                speed: this.intensity === 'heavy' ? random(8, 14) : random(4, 8),
+                length: this.intensity === 'heavy' ? random(16, 28) : random(9, 16),
                 wind: random(-1.5, 1.5),
                 opacity: random(0.25, 0.75)
             };
@@ -701,12 +689,8 @@ class WeatherEffect {
             return {
                 x: Math.random() * width,
                 y: initial ? Math.random() * height : -10,
-                speed: this.intensity === 'heavy'
-                    ? random(1.2, 3)
-                    : random(0.6, 1.8),
-                radius: this.intensity === 'heavy'
-                    ? random(1.5, 4)
-                    : random(1, 3),
+                speed: this.intensity === 'heavy' ? random(1.2, 3) : random(0.6, 1.8),
+                radius: this.intensity === 'heavy' ? random(1.5, 4) : random(1, 3),
                 drift: random(-0.8, 0.8),
                 opacity: random(0.45, 0.9),
                 phase: Math.random() * Math.PI * 2
@@ -723,9 +707,38 @@ class WeatherEffect {
         };
     }
 
+    makeBolt() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        const points = [];
+        let x = width * (0.2 + Math.random() * 0.6);
+        let y = 0;
+        const steps = 14 + Math.floor(Math.random() * 8);
+
+        for (let i = 0; i <= steps; i++) {
+            points.push({ x, y });
+            y += height / steps;
+            x += (Math.random() - 0.5) * 60;
+        }
+
+        return points;
+    }
+
+    updateLightning(now) {
+        if (!this.lightning) return;
+
+        if (now > this.nextStrike) {
+            this.bolt = this.makeBolt();
+            this.flash = 1;
+            this.nextStrike = now + random(3000, 10000);
+        }
+    }
+
     update() {
         const width = window.innerWidth;
         const height = window.innerHeight;
+
+        this.updateLightning(performance.now());
 
         for (let i = this.particles.length - 1; i >= 0; i--) {
             const particle = this.particles[i];
@@ -735,10 +748,7 @@ class WeatherEffect {
                 particle.x += particle.wind;
 
                 if (particle.y > height + 30) {
-                    Object.assign(
-                        particle,
-                        this.createParticle()
-                    );
+                    Object.assign(particle, this.createParticle());
                 }
             }
 
@@ -746,16 +756,10 @@ class WeatherEffect {
                 particle.y += particle.speed;
                 particle.x += particle.drift;
                 particle.phase += 0.02;
-
-                particle.x += Math.sin(
-                    particle.phase
-                ) * 0.25;
+                particle.x += Math.sin(particle.phase) * 0.25;
 
                 if (particle.y > height + 10) {
-                    Object.assign(
-                        particle,
-                        this.createParticle()
-                    );
+                    Object.assign(particle, this.createParticle());
                 }
 
                 if (particle.x < -10) {
@@ -771,13 +775,47 @@ class WeatherEffect {
                 particle.x -= particle.speed;
                 particle.y += particle.speed;
 
-                if (
-                    particle.x < -particle.length ||
-                    particle.y > height + particle.length
-                ) {
+                if (particle.x < -particle.length || particle.y > height + particle.length) {
                     this.particles.splice(i, 1);
                 }
             }
+        }
+    }
+
+    drawLightning() {
+        if (!this.lightning || this.flash <= 0) return;
+
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+
+        // Full-screen flash
+        this.ctx.fillStyle = `rgba(230, 235, 255, ${this.flash * 0.3})`;
+        this.ctx.fillRect(0, 0, width, height);
+
+        // Bolt
+        if (this.bolt) {
+            this.ctx.save();
+            this.ctx.strokeStyle = `rgba(220, 230, 255, ${this.flash})`;
+            this.ctx.shadowColor = `rgba(180, 200, 255, ${this.flash})`;
+            this.ctx.shadowBlur = 18;
+            this.ctx.lineWidth = 2.5;
+            this.ctx.beginPath();
+            this.bolt.forEach((p, i) => {
+                if (i === 0) {
+                    this.ctx.moveTo(p.x, p.y);
+                } else {
+                    this.ctx.lineTo(p.x, p.y);
+                }
+            });
+            this.ctx.stroke();
+            this.ctx.restore();
+        }
+
+        this.flash -= 0.04;
+
+        if (this.flash <= 0) {
+            this.flash = 0;
+            this.bolt = null;
         }
     }
 
@@ -789,36 +827,24 @@ class WeatherEffect {
 
         if (this.effect === 'rain') {
             this.ctx.lineCap = 'round';
-            this.ctx.lineWidth =
-                this.intensity === 'heavy' ? 1.5 : 1;
+            this.ctx.lineWidth = this.intensity === 'heavy' ? 1.5 : 1;
 
             for (const drop of this.particles) {
-                this.ctx.strokeStyle =
-                    `rgba(170, 205, 255, ${drop.opacity})`;
+                this.ctx.strokeStyle = `rgba(170, 205, 255, ${drop.opacity})`;
 
                 this.ctx.beginPath();
                 this.ctx.moveTo(drop.x, drop.y);
-                this.ctx.lineTo(
-                    drop.x - drop.wind,
-                    drop.y + drop.length
-                );
+                this.ctx.lineTo(drop.x - drop.wind, drop.y + drop.length);
                 this.ctx.stroke();
             }
         }
 
         if (this.effect === 'snow') {
             for (const flake of this.particles) {
-                this.ctx.fillStyle =
-                    `rgba(255, 255, 255, ${flake.opacity})`;
+                this.ctx.fillStyle = `rgba(255, 255, 255, ${flake.opacity})`;
 
                 this.ctx.beginPath();
-                this.ctx.arc(
-                    flake.x,
-                    flake.y,
-                    flake.radius,
-                    0,
-                    Math.PI * 2
-                );
+                this.ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
                 this.ctx.fill();
             }
         }
@@ -832,15 +858,8 @@ class WeatherEffect {
                     meteor.y - meteor.length
                 );
 
-                gradient.addColorStop(
-                    0,
-                    `rgba(255, 255, 255, ${meteor.opacity})`
-                );
-
-                gradient.addColorStop(
-                    1,
-                    'rgba(255, 180, 80, 0)'
-                );
+                gradient.addColorStop(0, `rgba(255, 255, 255, ${meteor.opacity})`);
+                gradient.addColorStop(1, 'rgba(255, 180, 80, 0)');
 
                 this.ctx.strokeStyle = gradient;
                 this.ctx.lineWidth = 2;
@@ -848,26 +867,18 @@ class WeatherEffect {
 
                 this.ctx.beginPath();
                 this.ctx.moveTo(meteor.x, meteor.y);
-                this.ctx.lineTo(
-                    meteor.x + meteor.length,
-                    meteor.y - meteor.length
-                );
+                this.ctx.lineTo(meteor.x + meteor.length, meteor.y - meteor.length);
                 this.ctx.stroke();
 
-                this.ctx.fillStyle =
-                    `rgba(255, 255, 255, ${meteor.opacity})`;
+                this.ctx.fillStyle = `rgba(255, 255, 255, ${meteor.opacity})`;
 
                 this.ctx.beginPath();
-                this.ctx.arc(
-                    meteor.x,
-                    meteor.y,
-                    2,
-                    0,
-                    Math.PI * 2
-                );
+                this.ctx.arc(meteor.x, meteor.y, 2, 0, Math.PI * 2);
                 this.ctx.fill();
             }
         }
+
+        this.drawLightning();
     }
 
     animate() {
@@ -889,16 +900,42 @@ function random(min, max) {
     return Math.random() * (max - min) + min;
 }
 
+// Meteors only appear on clear nights during the peak dates of major showers.
+function isMeteorShowerNight(isDay) {
+    if (isDay) return false;
+
+    const now = new Date();
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+
+    const peaks = [
+        [1, 3, 4],    // Quadrantids
+        [4, 21, 22],  // Lyrids
+        [5, 5, 6],    // Eta Aquariids
+        [8, 11, 13],  // Perseids
+        [10, 21, 22], // Orionids
+        [11, 17, 18], // Leonids
+        [12, 13, 14]  // Geminids
+    ];
+
+    return peaks.some(([m, from, to]) => month === m && day >= from && day <= to);
+}
+
 const weatherEffect = new WeatherEffect();
 
 function updateWeatherEffect(weatherCode, isDay = true) {
     const lightRain = [51, 53, 55, 61, 80];
-    const heavyRain = [63, 65, 81, 82, 95, 96, 97, 99];
-
+    const heavyRain = [63, 65, 81, 82, 97];
+    const thunderstorm = [95, 96, 99];
     const snow = [71, 73, 75, 77, 85, 86];
     const freezingRain = [56, 57, 66, 67];
 
-    // Snow and snow showers.
+    // Thunderstorms: heavy rain with lightning.
+    if (thunderstorm.includes(weatherCode)) {
+        weatherEffect.start('rain', 'heavy', true);
+        return;
+    }
+
     if (snow.includes(weatherCode)) {
         weatherEffect.start('snow', 'light');
         return;
@@ -910,25 +947,22 @@ function updateWeatherEffect(weatherCode, isDay = true) {
         return;
     }
 
-    // Heavy rain and thunderstorms.
     if (heavyRain.includes(weatherCode)) {
         weatherEffect.start('rain', 'heavy');
         return;
     }
 
-    // Light rain and drizzle.
     if (lightRain.includes(weatherCode)) {
         weatherEffect.start('rain', 'light');
         return;
     }
 
-    // Meteors appear only during clear nighttime weather.
-    if (weatherCode === 0 && !isDay) {
+    // Meteors only on clear nights during shower peaks.
+    if (weatherCode === 0 && isMeteorShowerNight(isDay)) {
         weatherEffect.start('meteor');
         return;
     }
 
-    // No animation for cloudy or clear daytime weather.
     weatherEffect.stop();
 }
 </script>
@@ -941,12 +975,13 @@ let currentIsDay = true;
 const originalUpdateWeatherEffect = window.updateWeatherEffect;
 
 function hasWeatherEffect(weatherCode, isDay) {
-  const effectCodes = [
-    51, 53, 55, 61, 63, 65, 66, 67, 80, 81, 82,
-    71, 73, 75, 77, 85, 86, 95, 96, 97, 99
-  ];
+    const effectCodes = [
+        51, 53, 55, 61, 63, 65, 66, 67, 80, 81, 82,
+        71, 73, 75, 77, 85, 86, 95, 96, 97, 99
+    ];
 
-  return effectCodes.includes(weatherCode) || (weatherCode === 0 && !isDay);
+    return effectCodes.includes(weatherCode) ||
+        (weatherCode === 0 && isMeteorShowerNight(isDay));
 }
 
 window.updateWeatherEffect = function (weatherCode, isDay = true) {
@@ -956,59 +991,54 @@ window.updateWeatherEffect = function (weatherCode, isDay = true) {
     currentWeatherCode = weatherCode;
     currentIsDay = isDay;
 
-  const available = hasWeatherEffect(weatherCode, isDay);
-  setToggleAvailability(available);
+    const available = hasWeatherEffect(weatherCode, isDay);
+    setToggleAvailability(available);
 
-  if (available && isEffectActive) {
-    originalUpdateWeatherEffect(weatherCode, isDay);
-  } else {
-    weatherEffect.stop();
-  }
+    if (available && isEffectActive) {
+        originalUpdateWeatherEffect(weatherCode, isDay);
+    } else {
+        weatherEffect.stop();
+    }
 };
 
 function setToggleAvailability(available) {
-  const weatherIcon = document.getElementById('weather-icon');
-  if (!weatherIcon) return;
+    const weatherIcon = document.getElementById('weather-icon');
+    if (!weatherIcon) return;
 
-  weatherIcon.style.cursor = available ? 'pointer' : 'default';
-  weatherIcon.style.opacity = available && !isEffectActive ? '0.7' : '1';
-//  weatherIcon.title = available
-//    ? 'Click or press Space to toggle weather effects'
-//    : '';
+    weatherIcon.style.cursor = available ? 'pointer' : 'default';
+    weatherIcon.style.opacity = available && !isEffectActive ? '0.7' : '1';
 }
 
 function toggleWeatherEffect() {
-  if (!hasWeatherEffect(currentWeatherCode, currentIsDay)) return;
+    if (!hasWeatherEffect(currentWeatherCode, currentIsDay)) return;
 
-  isEffectActive = !isEffectActive;
+    isEffectActive = !isEffectActive;
 
-  if (isEffectActive) {
-    originalUpdateWeatherEffect(currentWeatherCode, currentIsDay);
-  } else {
-    weatherEffect.stop();
-  }
+    if (isEffectActive) {
+        originalUpdateWeatherEffect(currentWeatherCode, currentIsDay);
+    } else {
+        weatherEffect.stop();
+    }
 
-  setToggleAvailability(true);
+    setToggleAvailability(true);
 }
 
-document.getElementById('weather-icon').addEventListener('click', function(e) {
-  if (!hasWeatherEffect(currentWeatherCode, currentIsDay)) return;
-  e.preventDefault();
-  toggleWeatherEffect();
-});
-
-document.addEventListener('keydown', function(e) {
-  if ((e.code === 'Space' || e.key === ' ') &&
-      hasWeatherEffect(currentWeatherCode, currentIsDay)) {
+document.getElementById('weather-icon').addEventListener('click', function (e) {
+    if (!hasWeatherEffect(currentWeatherCode, currentIsDay)) return;
     e.preventDefault();
     toggleWeatherEffect();
-  }
+});
+
+document.addEventListener('keydown', function (e) {
+    if ((e.code === 'Space' || e.key === ' ') &&
+        hasWeatherEffect(currentWeatherCode, currentIsDay)) {
+        e.preventDefault();
+        toggleWeatherEffect();
+    }
 });
 
 setToggleAvailability(false);
 </script>
-
-
 
 	</body>
 </html>
